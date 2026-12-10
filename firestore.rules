@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() { return request.auth != null; }
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (request.auth.token.email != null && request.auth.token.email.lower() == 'shakoorshagufta2017@gmail.com')
+      );
+    }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+    function validPhone(p) { return p is string && p.matches('^[6-9][0-9]{9}$'); }
+
+    match /admins/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if false;
+    }
+
+    match /residents/{uid} {
+      allow create: if (isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'resident'
+        && (!('adminRead' in request.resource.data) || request.resource.data.adminRead == false)
+        && validPhone(request.resource.data.phone)
+        && (!('guardianPhone' in request.resource.data) || validPhone(request.resource.data.guardianPhone)))
+        || isAdmin();
+      allow read: if isOwner(uid) || isAdmin();
+      allow update: if (isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'resident'
+        && (!('role' in resource.data) || request.resource.data.role == resource.data.role)
+        && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid)
+        && (!('adminRead' in request.resource.data)
+          || (!('adminRead' in resource.data) && request.resource.data.adminRead == false)
+          || ('adminRead' in resource.data && request.resource.data.adminRead == resource.data.adminRead))
+        && validPhone(request.resource.data.phone)
+        && (!('guardianPhone' in request.resource.data) || validPhone(request.resource.data.guardianPhone)))
+        || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /bookings/{id} {
+      allow create: if request.resource.data.status == 'pending'
+        && (!('adminRead' in request.resource.data) || request.resource.data.adminRead == false)
+        && validPhone(request.resource.data.phone);
+      allow get: if true;
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /notices/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /issues/{id} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && (!('adminRead' in request.resource.data) || request.resource.data.adminRead == false)
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 10;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
